@@ -37,25 +37,9 @@ begin
         and metal_color is not distinct from old_value returning id into changed_id;
   elsif field = 'diamond' then
     new_value := draft->>'value';
-    if new_value is null or new_value !~ '^[0-9]{1,2}([.][0-9]{1,2})?
-    new_value := p_photo_url;
-    update public.rings set image_url = new_value, updated_at = now()
-      where id = ring_id and code = draft->>'code'
-        and image_url is not distinct from old_value returning id into changed_id;
-  else
-    return 'expired';
-  end if;
-
-  delete from public.whatsapp_catalog_drafts where sender = p_sender and token = p_token;
-  if changed_id is null then return 'conflict'; end if;
-  insert into public.whatsapp_catalog_changes (token, sender, ring_id, field, previous_value, new_value)
-    values (p_token, p_sender, ring_id, field, old_value, new_value);
-  return 'saved';
-end;
-$$;
-
-revoke all on function public.confirm_whatsapp_catalog_change(text, uuid, text) from public, anon, authenticated;
-grant execute on function public.confirm_whatsapp_catalog_change(text, uuid, text) to service_role; then return 'expired'; end if;
+    if new_value is null or new_value !~ '^[0-9]{1,2}([.][0-9]{1,2})?$' then
+      return 'expired';
+    end if;
     update public.rings set main_diamond_points = new_value::numeric,
       diamond_points = new_value::numeric, updated_at = now()
       where id = ring_id and code = draft->>'code'
