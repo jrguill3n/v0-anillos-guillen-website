@@ -5,19 +5,21 @@ import { createClient } from "@/lib/supabase/server"
 export const runtime = "nodejs"
 
 type Client = Awaited<ReturnType<typeof createClient>>
-type Field = "price" | "photo"
-type Ring = { id: string; code: string; price: number | null; image_url: string | null }
+type Field = "price" | "photo" | "gold" | "diamond"
+type Ring = { id: string; code: string; price: number | null; image_url: string | null; metal_color: string | null; main_diamond_points: number }
+const ringColumns = "id, code, price, image_url, metal_color, main_diamond_points"
 type Draft =
-  | { step: "code"; field: Field }
+  | { step: "code"; field?: Field }
+  | { step: "field"; ring: Ring }
   | { step: "value"; field: Field; ring: Ring }
-  | { step: "confirm"; field: Field; ringId: string; code: string; previous: string | null; price?: number; mediaId?: string }
+  | { step: "confirm"; field: Field; ringId: string; code: string; previous: string | null; price?: number; mediaId?: string; value?: string }
 type Message = {
   id: string
   from?: string
   from_user_id?: string
   text?: { body: string }
   image?: { id: string }
-  interactive?: { button_reply?: { id: string } }
+  interactive?: { button_reply?: { id: string }; list_reply?: { id: string } }
 }
 type Webhook = {
   entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; messages?: Message[] } }[] }[]
@@ -67,9 +69,11 @@ function send(to: string, body: string, buttons?: [string, string][], replyTo?: 
     ...(buttons ? {
       type: "interactive",
       interactive: {
-        type: "button",
+        type: buttons.length > 3 ? "list" : "button",
         body: { text: body },
-        action: { buttons: buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) },
+        action: buttons.length > 3
+          ? { button: "Elegir dato", sections: [{ rows: buttons.map(([id, title]) => ({ id, title })) }] }
+          : { buttons: buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) },
       },
     } : { type: "text", text: { body } }),
   })
@@ -112,7 +116,7 @@ async function handle(sender: string, message: Message) {
   const active = current && Date.parse(current.expires_at) > Date.now() ? current : null
   const state = active?.state as Draft | undefined
   const input = message.text?.body.trim() ?? ""
-  const button = message.interactive?.button_reply?.id ?? ""
+  const button = message.interactive?.button_reply?.id ?? message.interactive?.list_reply?.id ?? ""
 
   async function save(draft: Draft) {
     const token = randomUUID()
@@ -129,8 +133,61 @@ async function handle(sender: string, message: Message) {
     if (!token) return send(sender, "La conversación cambió. Vuelve a intentar.")
     const summary = draft.field === "price"
       ? `Anillo ${draft.code}\nPrecio actual: ${draft.previous === null ? "sin precio" : money.format(Number(draft.previous))}\nPrecio nuevo: ${money.format(draft.price!)} MXN`
-      : `Anillo ${draft.code}\n¿Usar la foto que acabas de enviar como imagen del catálogo?`
+      : draft.field === "photo"
+        ? `${draft.code}\n¿Usar la foto que acabas de enviar como imagen del catálogo?`
+        : `${draft.code}\n${draft.field === "gold" ? "Color de oro 14K" : "Diamante central (puntos)"}: ${draft.previous ?? "sin dato"} → ${draft.value}`
     return send(sender, summary, [[`confirm:${token}`, "Confirmar"], [`cancel:${token}`, "Cancelar"]], draft.field === "photo" ? message.id : undefined)
+  }
+
+  async function chooseField(ring: Ring) {
+    const token = await save({ step: "field", ring })
+    if (!token) return
+    return send(sender, `${ring.code}\nPrecio: ${ring.price === null ? "sin precio" : money.format(ring.price)} MXN\nOro: ${ring.metal_color ?? "sin dato"} 14K\nDiamante central: ${ring.main_diamond_points} puntos\n\n¿Qué quieres cambiar?`, [
+      [`field:${token}:price`, "Precio"],
+      [`field:${token}:photo`, "Foto"],
+      [`field:${token}:gold`, "Oro"],
+      [`field:${token}:diamond`, "Diamante"],
+    ])
+  }
+
+  async function askValue(field: Field, ring: Ring) {
+    const token = await save({ step: "value", field, ring })
+    if (!token) return
+    const prompts = {
+      price: "¿Cuál es el nuevo precio en pesos?",
+      photo: "Envía la nueva foto (JPEG o PNG, hasta 5 MB).",
+      gold: "¿Qué color de oro de 14K quieres?",
+      diamond: "¿Cuántos puntos tiene el nuevo diamante central?",
+    }
+    return send(sender, `${ring.code}\n${prompts[field]}`, field === "gold"
+      ? ["amarillo", "blanco", "rosa"].map((color) => [`gold:${token}:${color}`, color])
+      : undefined)
+  }
+
+  if (button === "update-ring") {
+    if (await save({ step: "code" })) return send(sender, "¿Qué anillo quieres actualizar? Escribe Anillo 2822 o 2822, por ejemplo.")
+    return
+  }
+
+  if (button.startsWith("field:")) {
+    const [, token, field] = button.split(":")
+    if (state?.step === "field" && active?.token === token && (field === "price" || field === "photo" || field === "gold" || field === "diamond")) {
+      return askValue(field, state.ring)
+    }
+    return send(sender, "Esa selección venció. Escribe «menú» para empezar de nuevo.")
+  }
+
+  if (button.startsWith("again:")) {
+    const token = button.slice(6)
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(token)) return
+    const { data: change, error: auditError } = await db.from("whatsapp_catalog_changes")
+      .select("ring_id").eq("sender", sender).eq("token", token).maybeSingle()
+    if (auditError) throw auditError
+    if (!change) return send(sender, "Escribe «menú» para elegir un anillo.")
+    const { data: ring, error: ringError } = await db.from("rings").select(ringColumns).eq("id", change.ring_id).maybeSingle()
+    if (ringError) throw ringError
+    if (!ring) return send(sender, "El anillo ya no está disponible.")
+    return chooseField(ring)
   }
 
   if (button.startsWith("confirm:")) {
@@ -150,7 +207,7 @@ async function handle(sender: string, message: Message) {
       revalidatePath("/catalogo")
       revalidatePath("/catalogo/[slug]", "page")
       revalidatePath("/admin/dashboard")
-      return send(sender, "Cambio guardado en el catálogo.")
+      return send(sender, "Cambio guardado en el catálogo.", [[`again:${token}`, "Cambiar otro dato"], ["update-ring", "Otro anillo"]])
     }
     if (photo) await db.storage.from("ring-images").remove([photo.path])
     return send(sender, outcome === "conflict"
@@ -173,7 +230,6 @@ async function handle(sender: string, message: Message) {
   const wantsMenu = /^(?:hola|men[uú])$/i.test(input)
   if (field || (state?.step === "code" && !wantsMenu)) {
     const selected = field ?? (state?.step === "code" ? state.field : undefined)
-    if (!selected) return
     const code = directPrice?.[1] ?? directPhoto?.[1] ?? (field ? "" : input)
     if (!code) {
       if (await save({ step: "code", field: selected })) return send(sender, "¿Qué anillo quieres cambiar? Escribe el nombre que ves en el catálogo, por ejemplo Anillo 2822 o 2822.")
@@ -185,7 +241,7 @@ async function handle(sender: string, message: Message) {
     const labels = number ? [number, `Anillo ${number}`] : [label]
     const matches = await Promise.all(labels.flatMap((candidate) =>
       (["code", "name"] as const).map((column) =>
-        db.from("rings").select("id, code, price, image_url")
+        db.from("rings").select(ringColumns)
           .ilike(column, candidate.replaceAll("_", "\\_")).limit(2),
       ),
     ))
@@ -199,10 +255,7 @@ async function handle(sender: string, message: Message) {
     const ring: Ring = rings[0]
     const price = directPrice ? parsePrice(directPrice[2]) : null
     if (price !== null) return preview({ step: "confirm", field: "price", ringId: ring.id, code: ring.code, previous: ring.price?.toString() ?? null, price })
-    if (await save({ step: "value", field: selected, ring })) {
-      return send(sender, selected === "price" ? `¿Cuál es el nuevo precio en pesos del anillo ${ring.code}?` : `Envía la nueva foto del anillo ${ring.code} (JPEG o PNG, hasta 5 MB).`)
-    }
-    return
+    return selected ? askValue(selected, ring) : chooseField(ring)
   }
 
   if (state?.step === "value" && !wantsMenu) {
@@ -212,11 +265,22 @@ async function handle(sender: string, message: Message) {
       if (price === null) return send(sender, "Escribe un precio válido en pesos, por ejemplo 10000 o 10,000.50.")
       return preview({ step: "confirm", field: "price", ringId: ring.id, code: ring.code, previous: ring.price?.toString() ?? null, price })
     }
+    if (state.field === "gold") {
+      const prefix = `gold:${active?.token}:`
+      const value = button.startsWith(prefix) ? button.slice(prefix.length) : input.toLowerCase()
+      if (!["amarillo", "blanco", "rosa"].includes(value)) return send(sender, "Elige amarillo, blanco o rosa.")
+      return preview({ step: "confirm", field: "gold", ringId: ring.id, code: ring.code, previous: ring.metal_color, value })
+    }
+    if (state.field === "diamond") {
+      const points = /^\d{1,2}(?:\.\d{1,2})?$/.test(input) ? Number(input) : NaN
+      if (!Number.isFinite(points)) return send(sender, "Escribe un número entre 0 y 99.99, por ejemplo 15.")
+      return preview({ step: "confirm", field: "diamond", ringId: ring.id, code: ring.code, previous: ring.main_diamond_points?.toString() ?? null, value: points.toString() })
+    }
     if (!message.image?.id) return send(sender, "Adjunta la foto como imagen o escribe «cancelar».")
     return preview({ step: "confirm", field: "photo", ringId: ring.id, code: ring.code, previous: ring.image_url, mediaId: message.image.id })
   }
 
-  return send(sender, "¿Qué quieres cambiar en el catálogo?", [["choose-price", "Cambiar precio"], ["choose-photo", "Cambiar foto"]])
+  return send(sender, "¿Qué quieres hacer en el catálogo?", [["update-ring", "Actualizar anillo"]])
 }
 
 export async function POST(request: Request) {
