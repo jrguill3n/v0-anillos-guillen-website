@@ -28,3 +28,36 @@ Continue building your app on:
 2. Deploy your chats from the v0 interface
 3. Changes are automatically pushed to this repository
 4. Vercel deploys the latest version from this repository
+# Bot privado de catálogo por WhatsApp
+
+El asistente cambia precio, foto, color de oro de 14K y puntos del diamante
+central por nombre o código de anillo. Acepta frases
+como «actualizar el precio del anillo 2422 a 10,000» y «cambiar la foto del
+anillo 0422». Escribe «menú» para usar los botones. Los borradores vencen a los
+30 minutos de su último paso. Solo se escribe en el catálogo al confirmar.
+
+1. Aplica `scripts/009_whatsapp_catalog.sql` en el editor SQL de Supabase
+   si todavía no lo ejecutaste. Luego aplica `scripts/010_whatsapp_catalog_update_fields.sql`.
+   Usa un proyecto de prueba para verificar el flujo antes de habilitarlo
+   en producción.
+2. Configura estas variables en el servidor, además de las variables de
+   Supabase existentes:
+
+   - `WHATSAPP_PHONE_NUMBER_ID`: ID del número en Meta, no el número de teléfono.
+   - `WHATSAPP_GRAPH_VERSION`: versión habilitada en tu aplicación Meta (formato `vNN.0`).
+   - `WHATSAPP_ACCESS_TOKEN`: token autorizado para enviar mensajes y leer medios.
+   - `WHATSAPP_APP_SECRET`: secreto de la aplicación Meta para verificar firmas.
+   - `WHATSAPP_VERIFY_TOKEN`: secreto aleatorio que eliges para verificar el webhook.
+   - `WHATSAPP_ALLOWED_SENDERS`: IDs de WhatsApp autorizados separados por comas.
+     Para números, usa el identificador exacto que entrega Meta, sin `+`.
+     También se aceptan IDs de usuario de WhatsApp específicos de la empresa.
+
+3. En la aplicación Meta, configura el webhook HTTPS
+   `https://<tu-dominio>/api/whatsapp/catalog` con el mismo token de
+   verificación y suscribe el campo `messages`.
+4. Desde un remitente autorizado, escribe «menú». Prueba cancelar, confirmar
+   y pulsar de nuevo una confirmación anterior. Repite con una foto JPEG o
+   PNG y comprueba la ficha pública. Verifica también que un remitente fuera
+   de la lista no pueda iniciar el flujo.
+
+Meta documenta la [estructura de los eventos del webhook](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages).
