@@ -165,8 +165,8 @@ async function handle(sender: string, message: Message) {
     return send(sender, "Cambio cancelado.")
   }
 
-  const directPrice = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:el\s+)?precio\s+(?:del\s+)?(?:anillo\s+)?([\w-]+)\s+a\s+(.+)$/i)
-  const directPhoto = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:la\s+)?foto(?:\s+del\s+anillo\s+([\w-]+))?$/i)
+  const directPrice = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:el\s+)?precio\s+(?:del\s+)?(.+?)\s+a\s+(.+)$/i)
+  const directPhoto = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:la\s+)?foto(?:\s+del\s+(.+))?$/i)
   const isPriceMenu = button === "choose-price" || /^(?:cambiar\s+)?precio$/i.test(input)
   const field = directPrice || isPriceMenu ? "price" : directPhoto || button === "choose-photo" ? "photo" : undefined
 
@@ -176,13 +176,25 @@ async function handle(sender: string, message: Message) {
     if (!selected) return
     const code = directPrice?.[1] ?? directPhoto?.[1] ?? (field ? "" : input)
     if (!code) {
-      if (await save({ step: "code", field: selected })) return send(sender, "¿Cuál es el código del anillo?")
+      if (await save({ step: "code", field: selected })) return send(sender, "¿Qué anillo quieres cambiar? Escribe el nombre que ves en el catálogo, por ejemplo Anillo 2822 o 2822.")
       return
     }
-    if (!/^[\w-]{1,50}$/.test(code)) return send(sender, "Escribe solo el código del anillo, por ejemplo 0422.")
-    const { data: rings, error: lookupError } = await db.from("rings").select("id, code, price, image_url")
-      .ilike("code", code.replaceAll("_", "\\_")).limit(2)
-    if (lookupError) throw lookupError
+    const label = code.trim().replace(/\s+/g, " ")
+    if (!/^[\p{L}\p{N}_ -]{1,50}$/u.test(label)) return send(sender, "Escribe el nombre tal como aparece en el catálogo, por ejemplo Anillo 2822.")
+    const number = label.match(/^(?:anillo\s+)?(\d[\w-]*)$/i)?.[1]
+    const labels = number ? [number, `Anillo ${number}`] : [label]
+    const matches = await Promise.all(labels.flatMap((candidate) =>
+      (["code", "name"] as const).map((column) =>
+        db.from("rings").select("id, code, price, image_url")
+          .ilike(column, candidate.replaceAll("_", "\\_")).limit(2),
+      ),
+    ))
+    const unique = new Map<string, Ring>()
+    for (const match of matches) {
+      if (match.error) throw match.error
+      for (const ring of match.data) unique.set(ring.id, ring)
+    }
+    const rings = [...unique.values()]
     if (rings.length !== 1) return send(sender, rings.length ? "Hay más de un anillo con ese código. Usa el panel admin para elegir la ficha." : "No encontré un anillo con ese código.")
     const ring: Ring = rings[0]
     const price = directPrice ? parsePrice(directPrice[2]) : null
