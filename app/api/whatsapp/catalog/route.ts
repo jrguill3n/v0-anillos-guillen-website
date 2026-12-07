@@ -1,0 +1,234 @@
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
+import { revalidatePath, revalidateTag } from "next/cache"
+import { createClient } from "@/lib/supabase/server"
+
+export const runtime = "nodejs"
+
+type Client = Awaited<ReturnType<typeof createClient>>
+type Field = "price" | "photo"
+type Ring = { id: string; code: string; price: number | null; image_url: string | null }
+type Draft =
+  | { step: "code"; field: Field }
+  | { step: "value"; field: Field; ring: Ring }
+  | { step: "confirm"; field: Field; ringId: string; code: string; previous: string | null; price?: number; mediaId?: string }
+type Message = {
+  id: string
+  from?: string
+  from_user_id?: string
+  text?: { body: string }
+  image?: { id: string }
+  interactive?: { button_reply?: { id: string } }
+}
+type Webhook = {
+  entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; messages?: Message[] } }[] }[]
+}
+
+const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" })
+const maxBytes = 5 * 1024 * 1024
+const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png" }
+
+function textEqual(a: string, b: string) {
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  return left.length === right.length && timingSafeEqual(left, right)
+}
+
+export function GET(request: Request) {
+  const params = new URL(request.url).searchParams
+  const token = process.env.WHATSAPP_VERIFY_TOKEN
+  const challenge = params.get("hub.challenge")
+  if (token && challenge && params.get("hub.mode") === "subscribe" &&
+      textEqual(params.get("hub.verify_token") ?? "", token)) {
+    return new Response(challenge)
+  }
+  return new Response(null, { status: 403 })
+}
+
+async function graph(path: string, body?: object) {
+  const version = process.env.WHATSAPP_GRAPH_VERSION
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN
+  if (!accessToken || !version || !/^v\d+\.\d+$/.test(version)) throw new Error("WhatsApp configuration missing")
+  const response = await fetch(`https://graph.facebook.com/${version}/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!response.ok) throw new Error(`WhatsApp API status ${response.status}`)
+  return response.json()
+}
+
+function send(to: string, body: string, buttons?: [string, string][], replyTo?: string) {
+  return graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    messaging_product: "whatsapp",
+    to,
+    ...(replyTo && { context: { message_id: replyTo } }),
+    ...(buttons ? {
+      type: "interactive",
+      interactive: {
+        type: "button",
+        body: { text: body },
+        action: { buttons: buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) },
+      },
+    } : { type: "text", text: { body } }),
+  })
+}
+
+function parsePrice(input: string) {
+  const value = input.trim().replace(/^\$\s*/, "").replace(/\s*(?:mxn|pesos)$/i, "")
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) return null
+  const price = Number(value.replaceAll(",", ""))
+  return price > 0 && price <= 99_999_999.99 ? price : null
+}
+
+async function uploadPhoto(db: Client, token: string, mediaId: string) {
+  if (!/^\d+$/.test(mediaId)) throw new Error("Invalid media ID")
+  const media = await graph(`${mediaId}?phone_number_id=${process.env.WHATSAPP_PHONE_NUMBER_ID}`)
+  const extension = extensions[media.mime_type]
+  if (!extension || !(media.file_size > 0 && media.file_size <= maxBytes)) return null
+  const url = new URL(media.url)
+  if (url.protocol !== "https:" || url.hostname !== "lookaside.fbsbx.com") throw new Error("Unexpected media host")
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!response.ok) throw new Error("WhatsApp photo download failed")
+  const bytes = await response.arrayBuffer()
+  if (!bytes.byteLength || bytes.byteLength > maxBytes) return null
+  const path = `rings/whatsapp-${token}.${extension}`
+  const bucket = db.storage.from("ring-images")
+  const { error } = await bucket.upload(path, bytes, { contentType: media.mime_type, upsert: true })
+  if (error) throw error
+  return { path, url: bucket.getPublicUrl(path).data.publicUrl }
+}
+
+async function handle(sender: string, message: Message) {
+  const db = await createClient()
+  const { data: current, error } = await db.from("whatsapp_catalog_drafts")
+    .select("token, state, expires_at").eq("sender", sender).maybeSingle()
+  if (error) throw error
+  const active = current && Date.parse(current.expires_at) > Date.now() ? current : null
+  const state = active?.state as Draft | undefined
+  const input = message.text?.body.trim() ?? ""
+  const button = message.interactive?.button_reply?.id ?? ""
+
+  async function save(draft: Draft) {
+    const token = randomUUID()
+    const values = { token, state: draft, expires_at: new Date(Date.now() + 30 * 60_000).toISOString() }
+    const result = current
+      ? await db.from("whatsapp_catalog_drafts").update(values).eq("sender", sender).eq("token", current.token).select("token").maybeSingle()
+      : await db.from("whatsapp_catalog_drafts").insert({ sender, ...values }).select("token").single()
+    if (result.error) throw result.error
+    return result.data?.token as string | undefined
+  }
+
+  async function preview(draft: Extract<Draft, { step: "confirm" }>) {
+    const token = await save(draft)
+    if (!token) return send(sender, "La conversación cambió. Vuelve a intentar.")
+    const summary = draft.field === "price"
+      ? `Anillo ${draft.code}\nPrecio actual: ${draft.previous === null ? "sin precio" : money.format(Number(draft.previous))}\nPrecio nuevo: ${money.format(draft.price!)} MXN`
+      : `Anillo ${draft.code}\n¿Usar la foto que acabas de enviar como imagen del catálogo?`
+    return send(sender, summary, [[`confirm:${token}`, "Confirmar"], [`cancel:${token}`, "Cancelar"]], draft.field === "photo" ? message.id : undefined)
+  }
+
+  if (button.startsWith("confirm:")) {
+    const token = button.slice(8)
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(token)) return
+    let photo: Awaited<ReturnType<typeof uploadPhoto>> = null
+    if (active?.token === token && state?.step === "confirm" && state.mediaId) {
+      photo = await uploadPhoto(db, token, state.mediaId)
+      if (!photo) return send(sender, "Usa una foto JPEG o PNG de hasta 5 MB. Escribe «cambiar foto» para volver a intentarlo.")
+    }
+    const { data: outcome, error: confirmError } = await db.rpc("confirm_whatsapp_catalog_change", {
+      p_sender: sender, p_token: token, p_photo_url: photo?.url ?? null,
+    })
+    if (confirmError) throw confirmError
+    if (outcome === "saved") {
+      revalidateTag("rings", "max")
+      revalidatePath("/catalogo")
+      revalidatePath("/catalogo/[slug]", "page")
+      revalidatePath("/admin/dashboard")
+      return send(sender, "Cambio guardado en el catálogo.")
+    }
+    if (photo) await db.storage.from("ring-images").remove([photo.path])
+    return send(sender, outcome === "conflict"
+      ? "El anillo cambió mientras revisabas. Empieza de nuevo para ver los datos actuales."
+      : "Esta confirmación venció o fue sustituida. Empieza de nuevo.")
+  }
+
+  if (button.startsWith("cancel:") || /^cancelar$/i.test(input)) {
+    if (!active || (button && button !== `cancel:${active.token}`)) return send(sender, "Ese borrador ya no está activo.")
+    const { error: cancelError } = await db.from("whatsapp_catalog_drafts").delete().eq("sender", sender).eq("token", active.token)
+    if (cancelError) throw cancelError
+    return send(sender, "Cambio cancelado.")
+  }
+
+  const directPrice = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:el\s+)?precio\s+(?:del\s+)?(?:anillo\s+)?([\w-]+)\s+a\s+(.+)$/i)
+  const directPhoto = input.match(/^(?:actualiza\w*|cambia\w*)\s+(?:la\s+)?foto(?:\s+del\s+anillo\s+([\w-]+))?$/i)
+  const isPriceMenu = button === "choose-price" || /^(?:cambiar\s+)?precio$/i.test(input)
+  const field = directPrice || isPriceMenu ? "price" : directPhoto || button === "choose-photo" ? "photo" : undefined
+
+  const wantsMenu = /^(?:hola|men[uú])$/i.test(input)
+  if (field || (state?.step === "code" && !wantsMenu)) {
+    const selected = field ?? (state?.step === "code" ? state.field : undefined)
+    if (!selected) return
+    const code = directPrice?.[1] ?? directPhoto?.[1] ?? (field ? "" : input)
+    if (!code) {
+      if (await save({ step: "code", field: selected })) return send(sender, "¿Cuál es el código del anillo?")
+      return
+    }
+    if (!/^[\w-]{1,50}$/.test(code)) return send(sender, "Escribe solo el código del anillo, por ejemplo 0422.")
+    const { data: rings, error: lookupError } = await db.from("rings").select("id, code, price, image_url")
+      .ilike("code", code.replaceAll("_", "\\_")).limit(2)
+    if (lookupError) throw lookupError
+    if (rings.length !== 1) return send(sender, rings.length ? "Hay más de un anillo con ese código. Usa el panel admin para elegir la ficha." : "No encontré un anillo con ese código.")
+    const ring: Ring = rings[0]
+    const price = directPrice ? parsePrice(directPrice[2]) : null
+    if (price !== null) return preview({ step: "confirm", field: "price", ringId: ring.id, code: ring.code, previous: ring.price?.toString() ?? null, price })
+    if (await save({ step: "value", field: selected, ring })) {
+      return send(sender, selected === "price" ? `¿Cuál es el nuevo precio en pesos del anillo ${ring.code}?` : `Envía la nueva foto del anillo ${ring.code} (JPEG o PNG, hasta 5 MB).`)
+    }
+    return
+  }
+
+  if (state?.step === "value" && !wantsMenu) {
+    const ring = state.ring
+    if (state.field === "price") {
+      const price = parsePrice(input)
+      if (price === null) return send(sender, "Escribe un precio válido en pesos, por ejemplo 10000 o 10,000.50.")
+      return preview({ step: "confirm", field: "price", ringId: ring.id, code: ring.code, previous: ring.price?.toString() ?? null, price })
+    }
+    if (!message.image?.id) return send(sender, "Adjunta la foto como imagen o escribe «cancelar».")
+    return preview({ step: "confirm", field: "photo", ringId: ring.id, code: ring.code, previous: ring.image_url, mediaId: message.image.id })
+  }
+
+  return send(sender, "¿Qué quieres cambiar en el catálogo?", [["choose-price", "Cambiar precio"], ["choose-photo", "Cambiar foto"]])
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.WHATSAPP_APP_SECRET
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID
+  if (!secret || !phoneId) return new Response(null, { status: 503 })
+  const body = await request.text()
+  const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
+  if (!textEqual(request.headers.get("x-hub-signature-256") ?? "", signature)) return new Response(null, { status: 401 })
+  const allowed = new Set((process.env.WHATSAPP_ALLOWED_SENDERS ?? "").split(",").map((id) => id.trim()).filter(Boolean))
+  try {
+    const webhook: Webhook = JSON.parse(body)
+    for (const entry of webhook.entry ?? []) {
+      for (const { value } of entry.changes ?? []) {
+        if (value?.metadata?.phone_number_id !== phoneId) continue
+        for (const message of value.messages ?? []) {
+          const sender = [message.from_user_id, message.from].find((id): id is string => Boolean(id && allowed.has(id)))
+          if (sender) await handle(sender, message)
+        }
+      }
+    }
+    return new Response(null, { status: 200 })
+  } catch {
+    console.error("WhatsApp catalog webhook failed")
+    return new Response(null, { status: 500 })
+  }
+}
