@@ -30,12 +30,14 @@ Continue building your app on:
 4. Vercel deploys the latest version from this repository
 # Bot privado de catálogo por WhatsApp
 
-La primera versión cambia precios y fotos por código de anillo. Acepta frases
+El asistente cambia precio, foto, color de oro de 14K y puntos del diamante
+central por nombre o código de anillo. Acepta frases
 como «actualizar el precio del anillo 2422 a 10,000» y «cambiar la foto del
 anillo 0422». Escribe «menú» para usar los botones. Los borradores vencen a los
 30 minutos de su último paso. Solo se escribe en el catálogo al confirmar.
 
-1. Aplica `scripts/009_whatsapp_catalog.sql` en el editor SQL de Supabase.
+1. Aplica `scripts/009_whatsapp_catalog.sql` en el editor SQL de Supabase
+   si todavía no lo ejecutaste. Luego aplica `scripts/010_whatsapp_catalog_update_fields.sql`.
    Usa un proyecto de prueba para verificar el flujo antes de habilitarlo
    en producción.
 2. Configura estas variables en el servidor, además de las variables de
