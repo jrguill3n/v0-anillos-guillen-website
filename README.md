@@ -30,14 +30,15 @@ Continue building your app on:
 4. Vercel deploys the latest version from this repository
 # Bot privado de catálogo por WhatsApp
 
-El asistente cambia precio, foto, color de oro de 14K y puntos del diamante
-central por nombre o código de anillo. Acepta frases
+El asistente permite actualizar, agregar u ocultar anillos. Puede cambiar precio,
+foto, color de oro de 14K y puntos del diamante central. Acepta frases
 como «actualizar el precio del anillo 2422 a 10,000» y «cambiar la foto del
 anillo 0422». Escribe «menú» para usar los botones. Los borradores vencen a los
 30 minutos de su último paso. Solo se escribe en el catálogo al confirmar.
 
 1. Aplica `scripts/009_whatsapp_catalog.sql` en el editor SQL de Supabase
-   si todavía no lo ejecutaste. Luego aplica `scripts/010_whatsapp_catalog_update_fields.sql`.
+   si todavía no lo ejecutaste. Luego aplica `scripts/010_whatsapp_catalog_update_fields.sql`
+   y `scripts/011_whatsapp_catalog_add_hide.sql`, en ese orden y solo si faltan.
    Usa un proyecto de prueba para verificar el flujo antes de habilitarlo
    en producción.
 2. Configura estas variables en el servidor, además de las variables de
@@ -57,7 +58,9 @@ anillo 0422». Escribe «menú» para usar los botones. Los borradores vencen a 
    verificación y suscribe el campo `messages`.
 4. Desde un remitente autorizado, escribe «menú». Prueba cancelar, confirmar
    y pulsar de nuevo una confirmación anterior. Repite con una foto JPEG o
-   PNG y comprueba la ficha pública. Verifica también que un remitente fuera
+   PNG y comprueba la ficha pública. Con un anillo de prueba, comprueba que
+   **Agregar anillo** lo publica y **Quitar del catálogo** lo oculta. Reactívalo
+   desde el admin. Verifica también que un remitente fuera
    de la lista no pueda iniciar el flujo.
 
 Meta documenta la [estructura de los eventos del webhook](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages).

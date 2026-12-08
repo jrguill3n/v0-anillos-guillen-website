@@ -6,13 +6,23 @@ export const runtime = "nodejs"
 
 type Client = Awaited<ReturnType<typeof createClient>>
 type Field = "price" | "photo" | "gold" | "diamond"
-type Ring = { id: string; code: string; price: number | null; image_url: string | null; metal_color: string | null; main_diamond_points: number }
-const ringColumns = "id, code, price, image_url, metal_color, main_diamond_points"
+type Ring = { id: string; code: string; price: number | null; image_url: string | null; metal_color: string | null; main_diamond_points: number; is_active: boolean }
+const ringColumns = "id, code, price, image_url, metal_color, main_diamond_points, is_active"
+const goldColors = ["amarillo", "blanco", "rosa"]
+type AddProgress =
+  | { stage: "code" }
+  | { stage: "gold"; code: string }
+  | { stage: "diamond"; code: string; gold: string }
+  | { stage: "price"; code: string; gold: string; points: number }
+  | { stage: "photo"; code: string; gold: string; points: number; price: number }
 type Draft =
-  | { step: "code"; field?: Field }
+  | { step: "code"; field?: Field; hide?: boolean }
   | { step: "field"; ring: Ring }
   | { step: "value"; field: Field; ring: Ring }
   | { step: "confirm"; field: Field; ringId: string; code: string; previous: string | null; price?: number; mediaId?: string; value?: string }
+  | ({ step: "add" } & AddProgress)
+  | { step: "confirm"; field: "add"; code: string; gold: string; points: number; price: number; mediaId: string }
+  | { step: "confirm"; field: "hide"; ringId: string; code: string; imageUrl: string | null }
 type Message = {
   id: string
   from?: string
@@ -61,7 +71,7 @@ async function graph(path: string, body?: object) {
   return response.json()
 }
 
-function send(to: string, body: string, buttons?: [string, string][], replyTo?: string) {
+function send(to: string, body: string, buttons?: [string, string][], replyTo?: string, imageUrl?: string) {
   return graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
     messaging_product: "whatsapp",
     to,
@@ -70,6 +80,7 @@ function send(to: string, body: string, buttons?: [string, string][], replyTo?: 
       type: "interactive",
       interactive: {
         type: buttons.length > 3 ? "list" : "button",
+        ...(imageUrl && buttons.length <= 3 ? { header: { type: "image", image: { link: imageUrl } } } : {}),
         body: { text: body },
         action: buttons.length > 3
           ? { button: "Elegir dato", sections: [{ rows: buttons.map(([id, title]) => ({ id, title })) }] }
@@ -84,6 +95,15 @@ function parsePrice(input: string) {
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) return null
   const price = Number(value.replaceAll(",", ""))
   return price > 0 && price <= 99_999_999.99 ? price : null
+}
+
+function parsePoints(input: string) {
+  return /^\d{1,2}(?:\.\d{1,2})?$/.test(input) ? Number(input) : null
+}
+
+function normalizeLabel(input: string) {
+  const label = input.trim().replace(/\s+/g, " ")
+  return /^[\p{L}\p{N}_ -]{1,50}$/u.test(label) ? label : null
 }
 
 async function uploadPhoto(db: Client, token: string, mediaId: string) {
@@ -135,8 +155,16 @@ async function handle(sender: string, message: Message) {
       ? `Anillo ${draft.code}\nPrecio actual: ${draft.previous === null ? "sin precio" : money.format(Number(draft.previous))}\nPrecio nuevo: ${money.format(draft.price!)} MXN`
       : draft.field === "photo"
         ? `${draft.code}\n¿Usar la foto que acabas de enviar como imagen del catálogo?`
-        : `${draft.code}\n${draft.field === "gold" ? "Color de oro 14K" : "Diamante central (puntos)"}: ${draft.previous ?? "sin dato"} → ${draft.value}`
-    return send(sender, summary, [[`confirm:${token}`, "Confirmar"], [`cancel:${token}`, "Cancelar"]], draft.field === "photo" ? message.id : undefined)
+        : draft.field === "add"
+          ? `¿Publicar ${draft.code}?\nOro ${draft.gold} 14K\nDiamante central: ${draft.points} puntos\nPrecio: ${money.format(draft.price)} MXN\nFoto: la que acabas de enviar.`
+          : draft.field === "hide"
+            ? `¿Ocultar ${draft.code} del catálogo? Podrás volver a mostrarlo desde el admin.`
+            : `${draft.code}\n${draft.field === "gold" ? "Color de oro 14K" : "Diamante central (puntos)"}: ${draft.previous ?? "sin dato"} → ${draft.value}`
+    const confirmLabel = draft.field === "add" ? "Publicar" : draft.field === "hide" ? "Ocultar" : "Confirmar"
+    const buttons: [string, string][] = [[`confirm:${token}`, confirmLabel], [`cancel:${token}`, "Cancelar"]]
+    const quotedPhoto = draft.field === "photo" || draft.field === "add" ? message.id : undefined
+    const catalogPhoto = draft.field === "hide" && draft.imageUrl?.startsWith("https://") ? draft.imageUrl : undefined
+    return send(sender, summary, buttons, quotedPhoto, catalogPhoto)
   }
 
   async function chooseField(ring: Ring) {
@@ -160,12 +188,22 @@ async function handle(sender: string, message: Message) {
       diamond: "¿Cuántos puntos tiene el nuevo diamante central?",
     }
     return send(sender, `${ring.code}\n${prompts[field]}`, field === "gold"
-      ? ["amarillo", "blanco", "rosa"].map((color) => [`gold:${token}:${color}`, color])
+      ? goldColors.map((color) => [`gold:${token}:${color}`, color])
       : undefined)
   }
 
   if (button === "update-ring") {
     if (await save({ step: "code" })) return send(sender, "¿Qué anillo quieres actualizar? Escribe Anillo 2822 o 2822, por ejemplo.")
+    return
+  }
+
+  if (button === "add-ring") {
+    if (await save({ step: "add", stage: "code" })) return send(sender, "¿Cómo quieres que aparezca el anillo en el catálogo? Ejemplo: Anillo 2822.")
+    return
+  }
+
+  if (button === "hide-ring") {
+    if (await save({ step: "code", hide: true })) return send(sender, "¿Qué anillo quieres quitar del catálogo? Escribe el nombre o código.")
     return
   }
 
@@ -194,9 +232,16 @@ async function handle(sender: string, message: Message) {
     const token = button.slice(8)
     if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(token)) return
     let photo: Awaited<ReturnType<typeof uploadPhoto>> = null
-    if (active?.token === token && state?.step === "confirm" && state.mediaId) {
+    if (active?.token === token && state?.step === "confirm" && "mediaId" in state && state.mediaId) {
       photo = await uploadPhoto(db, token, state.mediaId)
-      if (!photo) return send(sender, "Usa una foto JPEG o PNG de hasta 5 MB. Escribe «cambiar foto» para volver a intentarlo.")
+      if (!photo) {
+        if (state.field === "add") {
+          const { code, gold, points, price } = state
+          await save({ step: "add", stage: "photo", code, gold, points, price })
+          return send(sender, "La imagen no es compatible. Envía otra foto JPEG o PNG de hasta 5 MB.")
+        }
+        return send(sender, "Usa una foto JPEG o PNG de hasta 5 MB. Escribe «cambiar foto» para volver a intentarlo.")
+      }
     }
     const { data: outcome, error: confirmError } = await db.rpc("confirm_whatsapp_catalog_change", {
       p_sender: sender, p_token: token, p_photo_url: photo?.url ?? null,
@@ -207,9 +252,13 @@ async function handle(sender: string, message: Message) {
       revalidatePath("/catalogo")
       revalidatePath("/catalogo/[slug]", "page")
       revalidatePath("/admin/dashboard")
+      const change = state?.step === "confirm" && active?.token === token ? state.field : null
+      if (change === "add") return send(sender, "Anillo publicado en el catálogo.")
+      if (change === "hide") return send(sender, "Anillo oculto. Puedes volver a mostrarlo desde el admin.")
       return send(sender, "Cambio guardado en el catálogo.", [[`again:${token}`, "Cambiar otro dato"], ["update-ring", "Otro anillo"]])
     }
     if (photo) await db.storage.from("ring-images").remove([photo.path])
+    if (outcome === "duplicate") return send(sender, "Ya existe un anillo con ese nombre o código. Escribe «menú» para intentarlo con otro.")
     return send(sender, outcome === "conflict"
       ? "El anillo cambió mientras revisabas. Empieza de nuevo para ver los datos actuales."
       : "Esta confirmación venció o fue sustituida. Empieza de nuevo.")
@@ -228,6 +277,39 @@ async function handle(sender: string, message: Message) {
   const field = directPrice || isPriceMenu ? "price" : directPhoto || button === "choose-photo" ? "photo" : undefined
 
   const wantsMenu = /^(?:hola|men[uú])$/i.test(input)
+  if (state?.step === "add" && !wantsMenu && !field) {
+    switch (state.stage) {
+      case "code": {
+        const code = normalizeLabel(input)
+        if (!code) return send(sender, "Escribe un nombre de hasta 50 caracteres, por ejemplo Anillo 2822.")
+        const token = await save({ step: "add", stage: "gold", code })
+        if (token) return send(sender, "¿De qué color es el oro de 14K?", goldColors.map((color) => [`gold:${token}:${color}`, color]))
+        return
+      }
+      case "gold": {
+        const prefix = `gold:${active?.token}:`
+        const gold = button.startsWith(prefix) ? button.slice(prefix.length) : input.toLowerCase()
+        if (!goldColors.includes(gold)) return send(sender, "Elige amarillo, blanco o rosa.")
+        if (await save({ ...state, stage: "diamond", gold })) return send(sender, "¿Cuántos puntos tiene el diamante central?")
+        return
+      }
+      case "diamond": {
+        const points = parsePoints(input)
+        if (points === null) return send(sender, "Escribe un número entre 0 y 99.99, por ejemplo 15.")
+        if (await save({ ...state, stage: "price", points })) return send(sender, "¿Cuál es el precio en pesos?")
+        return
+      }
+      case "price": {
+        const price = parsePrice(input)
+        if (price === null) return send(sender, "Escribe un precio válido en pesos, por ejemplo 20000.")
+        if (await save({ ...state, stage: "photo", price })) return send(sender, "Envía una foto JPEG o PNG de hasta 5 MB.")
+        return
+      }
+      case "photo":
+        if (!message.image?.id) return send(sender, "Adjunta la foto como imagen o escribe «cancelar».")
+        return preview({ ...state, step: "confirm", field: "add", mediaId: message.image.id })
+    }
+  }
   if (field || (state?.step === "code" && !wantsMenu)) {
     const selected = field ?? (state?.step === "code" ? state.field : undefined)
     const code = directPrice?.[1] ?? directPhoto?.[1] ?? (field ? "" : input)
@@ -235,8 +317,8 @@ async function handle(sender: string, message: Message) {
       if (await save({ step: "code", field: selected })) return send(sender, "¿Qué anillo quieres cambiar? Escribe el nombre que ves en el catálogo, por ejemplo Anillo 2822 o 2822.")
       return
     }
-    const label = code.trim().replace(/\s+/g, " ")
-    if (!/^[\p{L}\p{N}_ -]{1,50}$/u.test(label)) return send(sender, "Escribe el nombre tal como aparece en el catálogo, por ejemplo Anillo 2822.")
+    const label = normalizeLabel(code)
+    if (!label) return send(sender, "Escribe el nombre tal como aparece en el catálogo, por ejemplo Anillo 2822.")
     const number = label.match(/^(?:anillo\s+)?(\d[\w-]*)$/i)?.[1]
     const labels = number ? [number, `Anillo ${number}`] : [label]
     const matches = await Promise.all(labels.flatMap((candidate) =>
@@ -253,6 +335,10 @@ async function handle(sender: string, message: Message) {
     const rings = [...unique.values()]
     if (rings.length !== 1) return send(sender, rings.length ? "Hay más de un anillo con ese código. Usa el panel admin para elegir la ficha." : "No encontré un anillo con ese código.")
     const ring: Ring = rings[0]
+    if (!field && state?.step === "code" && state.hide) {
+      if (!ring.is_active) return send(sender, `${ring.code} ya está oculto.`)
+      return preview({ step: "confirm", field: "hide", ringId: ring.id, code: ring.code, imageUrl: ring.image_url })
+    }
     const price = directPrice ? parsePrice(directPrice[2]) : null
     if (price !== null) return preview({ step: "confirm", field: "price", ringId: ring.id, code: ring.code, previous: ring.price?.toString() ?? null, price })
     return selected ? askValue(selected, ring) : chooseField(ring)
@@ -268,19 +354,19 @@ async function handle(sender: string, message: Message) {
     if (state.field === "gold") {
       const prefix = `gold:${active?.token}:`
       const value = button.startsWith(prefix) ? button.slice(prefix.length) : input.toLowerCase()
-      if (!["amarillo", "blanco", "rosa"].includes(value)) return send(sender, "Elige amarillo, blanco o rosa.")
+      if (!goldColors.includes(value)) return send(sender, "Elige amarillo, blanco o rosa.")
       return preview({ step: "confirm", field: "gold", ringId: ring.id, code: ring.code, previous: ring.metal_color, value })
     }
     if (state.field === "diamond") {
-      const points = /^\d{1,2}(?:\.\d{1,2})?$/.test(input) ? Number(input) : NaN
-      if (!Number.isFinite(points)) return send(sender, "Escribe un número entre 0 y 99.99, por ejemplo 15.")
+      const points = parsePoints(input)
+      if (points === null) return send(sender, "Escribe un número entre 0 y 99.99, por ejemplo 15.")
       return preview({ step: "confirm", field: "diamond", ringId: ring.id, code: ring.code, previous: ring.main_diamond_points?.toString() ?? null, value: points.toString() })
     }
     if (!message.image?.id) return send(sender, "Adjunta la foto como imagen o escribe «cancelar».")
     return preview({ step: "confirm", field: "photo", ringId: ring.id, code: ring.code, previous: ring.image_url, mediaId: message.image.id })
   }
 
-  return send(sender, "¿Qué quieres hacer en el catálogo?", [["update-ring", "Actualizar anillo"]])
+  return send(sender, "¿Qué quieres hacer en el catálogo?", [["update-ring", "Actualizar anillo"], ["add-ring", "Agregar anillo"], ["hide-ring", "Quitar del catálogo"]])
 }
 
 export async function POST(request: Request) {
