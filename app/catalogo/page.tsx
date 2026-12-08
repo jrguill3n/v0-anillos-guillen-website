@@ -4,7 +4,7 @@ import type { Metadata } from "next"
 import { Navigation } from "@/components/navigation"
 import { Footer } from "@/components/footer"
 import { Card, CardContent } from "@/components/ui/card"
-import { createClient, logDbConnection } from "@/lib/supabase/server"
+import { getCatalogRings } from "@/lib/supabase/public-catalog"
 import { formatGoldInfo, formatDiamondTotal } from "@/lib/utils"
 import { CatalogSortDropdown } from "@/components/catalog-sort-dropdown"
 
@@ -52,9 +52,6 @@ export const metadata: Metadata = {
   },
 }
 
-export const dynamic = "force-dynamic"
-export const revalidate = 0
-
 type SortOption = "price_asc" | "price_desc"
 
 interface CatalogoPageProps {
@@ -63,50 +60,14 @@ interface CatalogoPageProps {
 
 export default async function CatalogoPage({ searchParams }: CatalogoPageProps) {
   const params = await searchParams
-  const sortParam = (params.sort || "price_asc") as SortOption
-
-  const correlationId = logDbConnection("LIST_CATALOG")
-
-  let rings = []
-  let error = null
+  const sortParam: SortOption = params.sort === "price_desc" ? "price_desc" : "price_asc"
+  let validRings: Awaited<ReturnType<typeof getCatalogRings>>
 
   try {
-    const supabase = await createClient()
-
-    console.log(`[v0] [${correlationId}] LIST_CATALOG: Fetched ${rings.length} rings at ${new Date().toISOString()}`)
-
-    let query = supabase.from("rings").select("*").eq("is_active", true)
-
-    // Apply sorting based on the sort parameter
-    switch (sortParam) {
-      case "price_desc":
-        query = query.order("price", { ascending: false })
-        break
-      case "price_asc":
-      default:
-        query = query.order("price", { ascending: true })
-        break
-    }
-
-    const result = await query
-
-    if (result.error) {
-      error = result.error
-      console.error(`[v0] [${correlationId}] LIST_CATALOG: Error:`, error)
-    } else {
-      rings = result.data || []
-      console.log(`[v0] [${correlationId}] LIST_CATALOG: Fetched ${rings.length} rings at ${new Date().toISOString()}`)
-    }
-  } catch (e) {
-    error = e
-    console.error(`[v0] [${correlationId}] LIST_CATALOG: Exception:`, e)
-  }
-
-  const validRings = rings.filter((ring) => {
-    return ring.slug && ring.code && ring.image_url && ring.price != null
-  })
-
-  if (error) {
+    const rings = await getCatalogRings()
+    validRings = sortParam === "price_desc" ? [...rings].reverse() : rings
+  } catch (error) {
+    console.error("Unable to load public catalog:", error)
     return (
       <>
         <Navigation />
@@ -178,14 +139,16 @@ export default async function CatalogoPage({ searchParams }: CatalogoPageProps) 
                 </div>
 
                 <div className="grid gap-6 grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-                  {validRings.map((ring) => (
-                    <Link key={ring.id} href={`/catalogo/${ring.slug}`}>
+                  {validRings.map((ring, index) => (
+                    <Link key={ring.id} href={`/catalogo/${ring.slug}`} prefetch={false}>
                       <Card className="group overflow-hidden transition-all duration-300 hover:shadow-lg hover:border-primary/20 h-full flex flex-col">
                         <div className="aspect-square overflow-hidden bg-secondary relative">
                           <Image
                             src={ring.image_url || "/placeholder.svg?height=800&width=800"}
                             alt={`${ring.code || "Anillo"} - ${ring.name || "Anillo de compromiso"}`}
                             fill
+                            loading={index < 4 ? "eager" : "lazy"}
+                            fetchPriority={index === 0 ? "high" : undefined}
                             sizes="(max-width: 768px) 50vw, (max-width: 1280px) 33vw, 25vw"
                             className="object-cover transition-transform duration-300 group-hover:scale-105"
                           />
