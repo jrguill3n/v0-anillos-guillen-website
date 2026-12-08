@@ -67,7 +67,17 @@ async function graph(path: string, body?: object) {
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   })
-  if (!response.ok) throw new Error(`WhatsApp API status ${response.status}`)
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null)
+    const error = payload?.error
+    console.error("WhatsApp Graph request rejected", {
+      operation: body ? "send_message" : "get_media",
+      status: response.status,
+      code: typeof error?.code === "number" ? error.code : undefined,
+      subcode: typeof error?.error_subcode === "number" ? error.error_subcode : undefined,
+    })
+    throw new Error(`WhatsApp API status ${response.status}`)
+  }
   return response.json()
 }
 
