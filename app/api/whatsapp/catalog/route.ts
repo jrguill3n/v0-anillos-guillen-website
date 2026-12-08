@@ -56,6 +56,12 @@ export function GET(request: Request) {
   return new Response(null, { status: 403 })
 }
 
+class GraphRequestError extends Error {
+  constructor(readonly status: number, readonly code?: number) {
+    super(`WhatsApp API status ${status}`)
+  }
+}
+
 async function graph(path: string, body?: object) {
   const version = process.env.WHATSAPP_GRAPH_VERSION
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN
@@ -76,13 +82,14 @@ async function graph(path: string, body?: object) {
       code: typeof error?.code === "number" ? error.code : undefined,
       subcode: typeof error?.error_subcode === "number" ? error.error_subcode : undefined,
     })
-    throw new Error(`WhatsApp API status ${response.status}`)
+    throw new GraphRequestError(response.status, typeof error?.code === "number" ? error.code : undefined)
   }
   return response.json()
 }
 
-function send(to: string, body: string, buttons?: [string, string][], replyTo?: string, imageUrl?: string) {
-  return graph(`${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+async function send(to: string, body: string, buttons?: [string, string][], replyTo?: string, imageUrl?: string) {
+  const path = `${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`
+  const payload = {
     messaging_product: "whatsapp",
     to,
     ...(replyTo && { context: { message_id: replyTo } }),
@@ -97,7 +104,20 @@ function send(to: string, body: string, buttons?: [string, string][], replyTo?: 
           : { buttons: buttons.map(([id, title]) => ({ type: "reply", reply: { id, title } })) },
       },
     } : { type: "text", text: { body } }),
-  })
+  }
+
+  try {
+    return await graph(path, payload)
+  } catch (error) {
+    // Meta's test recipient list can store Mexican numbers with or without the legacy mobile prefix.
+    // Retry only after an explicit recipient rejection. Keep the inbound sender identity for authorization and drafts.
+    if (!(error instanceof GraphRequestError) || error.status !== 400 || error.code !== 131030) throw error
+    const alternate = /^521\d{10}$/.test(to) ? `52${to.slice(3)}`
+      : /^52\d{10}$/.test(to) ? `521${to.slice(2)}`
+      : null
+    if (!alternate) throw error
+    return graph(path, { ...payload, to: alternate })
+  }
 }
 
 function parsePrice(input: string) {
