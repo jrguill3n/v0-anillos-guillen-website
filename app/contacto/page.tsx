@@ -52,8 +52,8 @@ export default function ContactoPage() {
     name: "Anillos Guillén",
     description:
       "Joyería familiar especializada en anillos de compromiso con más de 35 años de experiencia en Acapulco",
-    image: "https://anillosguillen.com/map-location-acapulco-mexico-street-view.jpg",
-    url: "https://anillosguillen.com",
+    image: "https://www.anillosguillen.com/map-location-acapulco-mexico-street-view.jpg",
+    url: "https://www.anillosguillen.com",
     telephone: "+52-74-44-49-67-69",
     email: "ventas@anillosguillen.com",
     priceRange: "$$$",

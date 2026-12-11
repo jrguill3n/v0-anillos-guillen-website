@@ -3,6 +3,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Navigation } from "@/components/navigation"
 import { Footer } from "@/components/footer"
+import { HomeHeroMedia } from "@/components/home-hero-media"
 import { Gem, Shield } from "lucide-react"
 
 export const metadata: Metadata = {
@@ -44,8 +45,6 @@ export const metadata: Metadata = {
   },
 }
 
-export const dynamic = "force-dynamic"
-
 export default function HomePage() {
   const businessSchema = {
     "@context": "https://schema.org",
@@ -53,8 +52,8 @@ export default function HomePage() {
     name: "Anillos Guillén",
     description:
       "Joyería familiar especializada en anillos de compromiso con más de 35 años de experiencia en Acapulco",
-    image: "https://anillosguillen.com/elegant-diamond-engagement-ring-on-silk-fabric.jpg",
-    url: "https://anillosguillen.com",
+    image: "https://www.anillosguillen.com/elegant-diamond-engagement-ring-on-silk-fabric.jpg",
+    url: "https://www.anillosguillen.com",
     telephone: "+52-74-44-49-67-69",
     priceRange: "$$$",
     address: {
@@ -96,20 +95,7 @@ export default function HomePage() {
         {/* Hero Section */}
         <section className="relative flex min-h-[85vh] items-center justify-center overflow-hidden bg-gradient-to-b from-muted/50 to-background">
           <div className="absolute inset-0 z-0">
-          <video
-              width={1280}
-              height={720}
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="auto"
-              className="h-full w-full object-cover opacity-40"
-              poster="/elegant-luxury-diamond-engagement-ring-on-white-ma.jpg"
-            >
-              {/* You'll need to add your own video file to /publichttps://hebbkx1anhila5yf.public.blob.vercel-storage.com/3327617-hd_1280_720_24fps-TXX7dya2ICHRcKpvzFVGsku1pT8JOY.mp4 */}
-              <source src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/3327617-hd_1280_720_24fps-TXX7dya2ICHRcKpvzFVGsku1pT8JOY.mp4" type="video/mp4" />
-            </video>
+            <HomeHeroMedia />
             {/* Dark overlay for better text readability */}
             <div className="absolute inset-0 bg-gradient-to-b from-background/30 via-background/20 to-background/60" />
           </div>

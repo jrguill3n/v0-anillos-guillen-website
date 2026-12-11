@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     const safeDiamondPoints =
       ring.diamond_points && !isNaN(Number(ring.diamond_points)) ? Number(ring.diamond_points) : null
 
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://anillosguillen.com"
+    const baseUrl = "https://www.anillosguillen.com"
     const pageUrl = `${baseUrl}/catalogo/${ring.slug}`
 
     const description = `Anillo de compromiso código ${safeCode} con diamante natural ${safeDiamondPoints ? `de ${safeDiamondPoints} puntos` : ''} en ${formatGoldInfo(ring.metal_color)}. Diseño exclusivo, Acapulco.`
@@ -116,7 +116,7 @@ export default async function RingDetailPage({ params }: { params: Promise<{ slu
   const safeDiamondPoints =
     ring.diamond_points && !isNaN(Number(ring.diamond_points)) ? Number(ring.diamond_points) : null
 
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://anillosguillen.com"
+  const baseUrl = "https://www.anillosguillen.com"
   const pageUrl = `${baseUrl}/catalogo/${ring.slug}`
   const whatsappPhone = "527444496769"
 
