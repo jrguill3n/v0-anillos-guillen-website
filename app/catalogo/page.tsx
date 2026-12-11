@@ -36,10 +36,10 @@ export const metadata: Metadata = {
     siteName: "Anillos Guillén",
     images: [
       {
-        url: "https://www.anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Catálogo de anillos de compromiso - Anillos Guillén",
+        url: "https://www.anillosguillen.com/anillos-guillen-share.jpg",
+        width: 1198,
+        height: 1200,
+        alt: "Anillo de compromiso en su estuche de madera Guillén",
       },
     ],
   },
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     title: "Catálogo de Anillos de Compromiso - Anillos Guillén",
     description:
       "Descubre diseños elegantes de anillos de compromiso en oro con diamantes naturales certificados.",
-    images: ["https://www.anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg"],
+    images: ["https://www.anillosguillen.com/anillos-guillen-share.jpg"],
   },
 }
 

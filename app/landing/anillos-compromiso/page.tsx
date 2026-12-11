@@ -31,10 +31,10 @@ export const metadata: Metadata = {
     locale: "es_MX",
     images: [
       {
-        url: "https://anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Anillo de compromiso elegante",
+        url: "https://www.anillosguillen.com/anillos-guillen-share.jpg",
+        width: 1198,
+        height: 1200,
+        alt: "Anillo de compromiso en su estuche de madera Guillén",
       },
     ],
   },

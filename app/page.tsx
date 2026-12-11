@@ -29,10 +29,10 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/elegant-diamond-engagement-ring-on-silk-fabric.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Anillo de compromiso elegante con diamante - Anillos Guillén",
+        url: "/anillos-guillen-share.jpg",
+        width: 1198,
+        height: 1200,
+        alt: "Anillo de compromiso en su estuche de madera Guillén",
       },
     ],
   },
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     title: "Anillos de Compromiso en Acapulco - Joyero de Confianza",
     description:
       "Joyería familiar especializada en anillos de compromiso con más de 35 años de experiencia en Acapulco",
-    images: ["/elegant-diamond-engagement-ring-on-silk-fabric.jpg"],
+    images: ["/anillos-guillen-share.jpg"],
   },
 }
 
@@ -52,7 +52,7 @@ export default function HomePage() {
     name: "Anillos Guillén",
     description:
       "Joyería familiar especializada en anillos de compromiso con más de 35 años de experiencia en Acapulco",
-    image: "https://www.anillosguillen.com/elegant-diamond-engagement-ring-on-silk-fabric.jpg",
+    image: "https://www.anillosguillen.com/anillos-guillen-share.jpg",
     url: "https://www.anillosguillen.com",
     telephone: "+52-74-44-49-67-69",
     priceRange: "$$$",
