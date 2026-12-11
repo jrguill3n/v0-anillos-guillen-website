@@ -2,10 +2,15 @@ import type { MetadataRoute } from "next"
 import { createClient } from "@/lib/supabase/server"
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = "https://anillosguillen.com"
+  const baseUrl = "https://www.anillosguillen.com"
 
   // Static routes
   const staticRoutes: MetadataRoute.Sitemap = [
+    {
+      url: `${baseUrl}/contacto`,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    },
     {
       url: baseUrl,
       changeFrequency: "weekly",

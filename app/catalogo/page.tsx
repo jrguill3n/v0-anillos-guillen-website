@@ -24,19 +24,19 @@ export const metadata: Metadata = {
     "anillos de diamante",
   ],
   alternates: {
-    canonical: "https://anillosguillen.com/catalogo",
+    canonical: "https://www.anillosguillen.com/catalogo",
   },
   openGraph: {
     title: "Catálogo de Anillos de Compromiso - Anillos Guillén",
     description:
       "Explora nuestra colección completa de anillos de compromiso en oro de 14K con diamantes naturales certificados.",
-    url: "https://anillosguillen.com/catalogo",
+    url: "https://www.anillosguillen.com/catalogo",
     type: "website",
     locale: "es_MX",
     siteName: "Anillos Guillén",
     images: [
       {
-        url: "https://anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg",
+        url: "https://www.anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg",
         width: 1200,
         height: 630,
         alt: "Catálogo de anillos de compromiso - Anillos Guillén",
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     title: "Catálogo de Anillos de Compromiso - Anillos Guillén",
     description:
       "Descubre diseños elegantes de anillos de compromiso en oro con diamantes naturales certificados.",
-    images: ["https://anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg"],
+    images: ["https://www.anillosguillen.com/white-gold-diamond-solitaire-engagement-ring.jpg"],
   },
 }
 
@@ -95,7 +95,7 @@ export default async function CatalogoPage({ searchParams }: CatalogoPageProps) 
             name: "Catálogo de Anillos de Compromiso",
             description:
               "Descubre nuestro catálogo de anillos de compromiso en oro de 14K con diamantes naturales certificados.",
-            url: "https://anillosguillen.com/catalogo",
+            url: "https://www.anillosguillen.com/catalogo",
             publisher: {
               "@type": "LocalBusiness",
               name: "Anillos Guillén",

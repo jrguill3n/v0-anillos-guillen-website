@@ -9,7 +9,7 @@ Disallow: /*.json$
 Disallow: /admin/
 
 # Sitemap
-Sitemap: https://anillosguillen.com/sitemap.xml
+Sitemap: https://www.anillosguillen.com/sitemap.xml
 
 # Crawl delays for respect
 Crawl-delay: 0.5

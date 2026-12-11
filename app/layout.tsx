@@ -18,7 +18,7 @@ const inter = Inter({
 })
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://anillosguillen.com"),
+  metadataBase: new URL("https://www.anillosguillen.com"),
   title: {
     template: "%s | Anillos Guillén",
     default: "Anillos Guillén - Anillos de Compromiso en Acapulco",
