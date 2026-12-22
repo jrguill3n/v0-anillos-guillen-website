@@ -11,6 +11,19 @@ const nextConfig = {
       { source: "/catalogo.pdf", destination: "/catalogo", permanent: true },
     ]
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/catalogo",
+          has: [{ type: "query", key: "sort", value: "price_desc" }],
+          destination: "/catalogo/orden-precio",
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    }
+  },
 }
 
 export default nextConfig

@@ -1,6 +1,6 @@
 "use client"
 
-import { useRouter, usePathname } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 type SortOption = "price_asc" | "price_desc"
@@ -16,10 +16,9 @@ const sortOptions = [
 
 export function CatalogSortDropdown({ currentSort }: CatalogSortDropdownProps) {
   const router = useRouter()
-  const pathname = usePathname()
 
   const handleSortChange = (value: string) => {
-    const url = `${pathname}?sort=${value}`
+    const url = value === "price_desc" ? "/catalogo?sort=price_desc" : "/catalogo"
     router.push(url)
   }
 
