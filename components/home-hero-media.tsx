@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 
-const poster = "/elegant-luxury-diamond-engagement-ring-on-white-ma.jpg"
+const poster = "/anillos-guillen-share.jpg"
 const video = "https://hebbkx1anhila5yf.public.blob.vercel-storage.com/3327617-hd_1280_720_24fps-TXX7dya2ICHRcKpvzFVGsku1pT8JOY.mp4"
 
 export function HomeHeroMedia() {
@@ -12,7 +12,9 @@ export function HomeHeroMedia() {
 
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-    if (connection?.saveData || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const desktop = window.matchMedia("(min-width: 1024px) and (hover: hover) and (pointer: fine)")
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    if (connection?.saveData || !desktop.matches || reducedMotion.matches) return
 
     let timer: number | undefined
     const schedule = () => {

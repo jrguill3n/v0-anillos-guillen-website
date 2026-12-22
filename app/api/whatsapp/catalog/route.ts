@@ -278,7 +278,7 @@ async function handle(sender: string, message: Message) {
     })
     if (confirmError) throw confirmError
     if (outcome === "saved") {
-      revalidateTag("rings", "max")
+      revalidateTag("rings", { expire: 0 })
       revalidatePath("/catalogo")
       revalidatePath("/catalogo/[slug]", "page")
       revalidatePath("/admin/dashboard")
